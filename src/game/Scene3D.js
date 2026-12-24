@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { N, rng } from '../maze/generator.js';
 
 const NIGHT = 0x0d0a24;
+const ZONES = [0xffb52e, 0xff4f93, 0x35e0ff, 0x3ddc84];
+const zone = (x, z) => ZONES[(x > N / 2 ? 1 : 0) + (z > N / 2 ? 2 : 0)];
+const ICONS = { chai: '⚡', swap: '🔄', banana: '🍌', ghost: '👻', freeze: '🥶' };
 export const COLORS = { host: 0xffb52e, guest: 0xff4f93 };
 
 function canvasTexture(size, paint, repeat = 1) {
@@ -64,32 +67,62 @@ export class Scene3D {
       const h = 1.3 + r() * 0.6;
       o.position.set(x, h / 2, z); o.scale.set(1, h, 1); o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
+      mesh.setColorAt(i, new THREE.Color(0xffffff).lerp(new THREE.Color(zone(x, z)), 0.35));
     });
     scene.add(mesh);
 
     this.glow = glowTex();
     const flame = new THREE.SphereGeometry(0.045, 8, 8);
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
+    const zoneMats = new Map(ZONES.map(c => [c, new THREE.MeshBasicMaterial({ color: c })]));
     maze.open.forEach(({ x, z }, i) => {
       if (i % 5) return;
       const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => maze.grid[z + b][x + a]);
       if (!side) return;
-      const m = new THREE.Mesh(flame, flameMat);
+      const m = new THREE.Mesh(flame, zoneMats.get(zone(x, z)));
       m.position.set(x + side[0] * 0.45, 0.95, z + side[1] * 0.45);
-      m.add(this.halo(0xff9a3c, 0.55));
+      m.add(this.halo(zone(x, z), 0.6));
       scene.add(m);
     });
 
-    const q = canvasTexture(64, g => {
-      g.fillStyle = '#7ff5d2'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center'; g.fillText('?', 32, 50);
+    const pillar = new THREE.CylinderGeometry(0.05, 0.07, 2.3, 8);
+    const arches = new Map();
+    maze.open.forEach(({ x, z }) => {
+      const c = zone(x, z), n = arches.get(c) || 0;
+      const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => !maze.grid[z + b][x + a]).length;
+      if (ways < 3 || n >= 2 || r() > 0.4) return;
+      arches.set(c, n + 1);
+      for (const a of [-0.43, 0.43]) for (const b of [-0.43, 0.43]) {
+        const m = new THREE.Mesh(pillar, zoneMats.get(c));
+        m.position.set(x + a, 1.15, z + b);
+        scene.add(m);
+      }
+      const top = this.halo(c, 1.8);
+      top.position.set(x, 2.35, z);
+      scene.add(top);
     });
+
     this.traps = maze.traps.map(t => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: q }));
-      s.position.set(t.x, 0.55, t.z); s.scale.setScalar(0.4);
+      const map = canvasTexture(64, g => {
+        g.textAlign = 'center'; g.font = '40px sans-serif'; g.fillText(ICONS[t.type], 30, 46);
+        g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('?', 54, 22);
+      });
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map }));
+      s.position.set(t.x, 0.55, t.z); s.scale.setScalar(0.42);
       s.add(this.halo(0x33ffcc, 1.4));
       scene.add(s);
       return s;
     });
+
+    const beamGeo = new THREE.CylinderGeometry(0.14, 0.14, 16, 12, 1, true);
+    this.beams = {};
+    for (const who of ['me', 'peer']) {
+      const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({
+        color: COLORS[(who === 'me') === (role === 'host') ? 'host' : 'guest'], transparent: true,
+        opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      m.visible = false; m.until = 0;
+      scene.add(m);
+      this.beams[who] = m;
+    }
 
     this.partner = this.avatar(COLORS[role === 'host' ? 'guest' : 'host']);
     this.partner.visible = false;
@@ -149,6 +182,10 @@ export class Scene3D {
     this.scene.add(m);
     this.prints.push({ m, at: now });
   }
+  beam(who, x, z, ms) {
+    const b = this.beams[who];
+    b.position.set(x, 9.2, z); b.until = Date.now() + ms;
+  }
   showArrow(angle, ms) { this.angle = angle; this.arrowUntil = Date.now() + ms; }
   render(me, peer, used, spin) {
     const now = Date.now();
@@ -156,9 +193,15 @@ export class Scene3D {
     this.camera.rotation.set(-0.08, me.yaw + spin, 0);
     this.torch.position.set(me.x, 1, me.z);
     this.footprint('me', me.x, me.z, now);
+    const fov = now < me.boost ? 90 : 75;
+    if (Math.abs(this.camera.fov - fov) > 0.1) {
+      this.camera.fov += (fov - this.camera.fov) * 0.1;
+      this.camera.updateProjectionMatrix();
+    }
+    for (const b of Object.values(this.beams)) b.visible = now < b.until;
     if (peer) {
       const p = this.partner;
-      if (!p.visible) p.position.set(peer.x, 0.55, peer.z);
+      if (!p.visible || Math.hypot(peer.x - p.position.x, peer.z - p.position.z) > 1.5) p.position.set(peer.x, 0.55, peer.z);
       p.visible = true;
       p.position.x += (peer.x - p.position.x) * 0.2;
       p.position.z += (peer.z - p.position.z) * 0.2;

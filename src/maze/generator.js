@@ -30,7 +30,8 @@ export function buildMaze(seed) {
   const open = [];
   grid.forEach((row, z) => row.forEach((w, x) => { if (!w) open.push({ x, z }); }));
   const spots = open.filter(p => p.x + p.z > 6 && p.x + p.z < 2 * N - 8);
-  const traps = ['banana', 'ghost', 'freeze', ['banana', 'ghost', 'freeze'][(r() * 3) | 0]]
+  const kinds = ['chai', 'swap', 'banana', 'ghost', 'freeze'];
+  const traps = [...kinds, kinds[(r() * 5) | 0], kinds[(r() * 5) | 0]]
     .map(type => ({ type, ...spots.splice((r() * spots.length) | 0, 1)[0] }));
   return { grid, open, traps, r };
 }

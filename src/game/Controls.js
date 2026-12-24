@@ -1,16 +1,16 @@
 export class Controls {
   constructor(el) {
-    this.el = el; this.keys = new Set(); this.move = { f: 0, s: 0 }; this.look = 0; this.turn = 0;
+    this.el = el; this.keys = new Set(); this.move = { f: 0, s: 0 }; this.look = 0;
     this.pointers = new Map();
     this.base = Object.assign(document.createElement('div'), { className: 'stick', hidden: true });
     this.base.append(document.createElement('i'));
     el.append(this.base);
     const down = e => {
       el.setPointerCapture(e.pointerId);
-      const stickBusy = [...this.pointers.values()].some(p => p.stick);
-      const stick = e.pointerType !== 'mouse' && !stickBusy &&
-        (e.clientX < innerWidth / 2 || e.clientY > innerHeight * 0.65);
-      this.pointers.set(e.pointerId, { stick, x: e.clientX, y: e.clientY, x0: e.clientX, t: performance.now() });
+      const left = e.pointerType !== 'mouse' && e.clientX < innerWidth / 2;
+      const stick = left && ![...this.pointers.values()].some(p => p.stick);
+      if (left && !stick) return; // left side never turns the camera
+      this.pointers.set(e.pointerId, { stick, x: e.clientX, y: e.clientY });
       if (stick) {
         Object.assign(this.base.style, { left: e.clientX + 'px', top: e.clientY + 'px' });
         this.base.firstChild.style.transform = '';
@@ -26,18 +26,19 @@ export class Controls {
         dx *= k; dy *= k;
         this.move = { f: -dy / 50, s: dx / 50 };
         this.base.firstChild.style.transform = `translate(${dx}px,${dy}px)`;
-      } else { this.look -= (e.clientX - p.x) * 0.006; p.x = e.clientX; }
+      } else {
+        this.look -= (e.clientX - p.x) * (2 * Math.PI / innerWidth) * 0.7;
+        p.x = e.clientX; this.lookedAt = performance.now();
+      }
     };
     const up = e => {
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
       this.pointers.delete(e.pointerId);
       if (p.stick) { this.move = { f: 0, s: 0 }; this.base.hidden = true; }
-      else if (performance.now() - p.t < 220 && Math.abs(e.clientX - p.x0) > 80)
-        this.turn = -Math.sign(e.clientX - p.x0) * Math.PI / 2 - (-(e.clientX - p.x0) * 0.006);
     };
     const key = e => {
-      if (!/^(Key[WASD]|Arrow)/.test(e.code)) return;
+      if (!/^(Key[WASDQE]|Arrow)/.test(e.code)) return;
       e.preventDefault();
       this.keys[e.type === 'keydown' ? 'add' : 'delete'](e.code);
     };
@@ -51,11 +52,12 @@ export class Controls {
     let f = this.move.f + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
     let s = this.move.s + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
     const len = Math.max(1, Math.hypot(f, s));
-    const step = this.turn * Math.min(1, dt * 12);
-    this.turn -= step;
-    const look = this.look + step;
-    this.look = 0;
-    return { f: f / len, s: s / len, look };
+    this.look += (k('KeyQ', 'KeyQ') - k('KeyE', 'KeyE')) * 2.6 * dt;
+    const look = this.look * Math.min(1, dt * 18); // damping
+    this.look -= look;
+    const dragging = [...this.pointers.values()].some(p => !p.stick) ||
+      performance.now() - (this.lookedAt || 0) < 800 || k('KeyQ', 'KeyE') > 0;
+    return { f: f / len, s: s / len, look, dragging };
   }
   dispose() { this.events.forEach(([t, n, f]) => t.removeEventListener(n, f)); this.base.remove(); }
 }

@@ -24,7 +24,7 @@ export function createSession({ role, code, getSelf, onRound, onMessage, onEnd, 
     if (!s.round) { if (role === 'guest') s.send({ t: 'hello' }); return; }
     const me = getSelf();
     if (role === 'host' && !s.end) {
-      const win = s.peer && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 0.9;
+      const win = s.peer && s.peer.swaps === me.swaps && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 0.9;
       if (win || s.elapsed() >= LIMIT)
         finish({ win: !!win, time: Math.min(LIMIT, Math.round(s.elapsed())), walked: [me.walked, s.peer?.walked || 0] });
     }

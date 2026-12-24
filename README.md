@@ -12,5 +12,5 @@ Without keys it runs in demo mode: use two windows of one browser, side by side.
 If you add or change them later, redeploy.
 
 ## Controls
-Phone: touch the left half or bottom to walk; drag elsewhere (or with a second finger) to look; flick to turn 90°.
-Desktop: WASD / arrows, drag with the mouse to look.
+Phone: left half is the joystick, right half drags to turn the camera (use both thumbs together).
+Desktop: WASD / arrows to move, Q / E or mouse drag to turn.
