@@ -5,16 +5,27 @@ const URL_ = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPAB
 export const demo = !URL_ || !KEY;
 export const LIMIT = 120;
 
-export function createSession({ role, code, getSelf, onRound, onMessage, onEnd, onStatus }) {
+function score(players, got, win, time) {
+  const p = players.map((pl, who) => {
+    const diyas = Object.values(got).filter(v => v === who).length;
+    const bonus = pl?.bonus || 0, meet = win ? 20 : 0;
+    return { diyas, bonus, meet, walked: Math.round(pl?.walked || 0), total: Math.max(0, diyas * 10 + bonus) + meet };
+  });
+  const [a, b] = p;
+  const diff = a.total - b.total || a.diyas - b.diyas || b.walked - a.walked;
+  return { win, time, p, winner: diff > 0 ? 0 : diff < 0 ? 1 : -1 };
+}
+
+export function createSession({ role, code, getSelf, getDiyas, onRound, onMessage, onEnd, onStatus }) {
   const id = sessionStorage.getItem('bb-id') || Math.random().toString(36).slice(2);
   sessionStorage.setItem('bb-id', id);
-  const s = { role, round: 0, seed: 0, start: 0, end: null, peer: null, peerId: null, lastSeen: 0 };
+  const s = { role, round: 0, seed: 0, start: 0, end: null, peer: null, peerId: null, lastSeen: 0, got: {} };
   let timer, transmit, close;
   s.send = m => transmit?.({ ...m, id, round: s.round });
   s.elapsed = () => (Date.now() - s.start) / 1000;
 
   const begin = (seed, round, el = 0) => {
-    Object.assign(s, { seed, round, start: Date.now() - el * 1000, end: null, peer: null });
+    Object.assign(s, { seed, round, start: Date.now() - el * 1000, end: null, peer: null, got: {} });
     onRound(seed);
   };
   const finish = end => { s.end = end; onEnd(end); };
@@ -24,11 +35,14 @@ export function createSession({ role, code, getSelf, onRound, onMessage, onEnd, 
     if (!s.round) { if (role === 'guest') s.send({ t: 'hello' }); return; }
     const me = getSelf();
     if (role === 'host' && !s.end) {
-      const win = s.peer && s.peer.swaps === me.swaps && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 0.9;
-      if (win || s.elapsed() >= LIMIT)
-        finish({ win: !!win, time: Math.min(LIMIT, Math.round(s.elapsed())), walked: [me.walked, s.peer?.walked || 0] });
+      const players = [me, s.peer];
+      getDiyas().forEach((d, i) => players.forEach((p, who) => { // host decides who got each diya
+        if (p && !(i in s.got) && Math.hypot(p.x - d.x, p.z - d.z) < 0.45) s.got[i] = who;
+      }));
+      const win = !!s.peer && s.peer.swaps === me.swaps && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 0.9;
+      if (win || s.elapsed() >= LIMIT) finish(score(players, s.got, win, Math.min(LIMIT, Math.round(s.elapsed()))));
     }
-    s.send({ t: 'pos', ...me, ...(role === 'host' && { g: s.peerId, seed: s.seed, el: s.elapsed(), end: s.end }) });
+    s.send({ t: 'pos', ...me, ...(role === 'host' && { g: s.peerId, seed: s.seed, el: s.elapsed(), end: s.end, got: s.got }) });
   }
 
   function receive(m) {
@@ -54,6 +68,7 @@ export function createSession({ role, code, getSelf, onRound, onMessage, onEnd, 
     if (m.t === 'again') { if (role === 'host' && s.end) begin(newSeed(), s.round + 1); return; }
     if (m.t === 'pos') {
       s.peer = m;
+      if (role === 'guest') s.got = m.got;
       if (role === 'guest' && m.end && !s.end) finish(m.end);
     }
     onMessage(m);

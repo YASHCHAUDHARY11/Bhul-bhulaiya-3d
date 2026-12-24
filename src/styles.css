@@ -31,3 +31,7 @@ canvas{display:block}
 .flash{position:absolute;inset:0;background:#fff;animation:flash .5s forwards}
 @keyframes flash{to{opacity:0}}
 .dare{border:2px dashed #ffb52e;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.score{text-align:center;font-weight:700;text-shadow:0 1px 4px #000}
+.end{overflow-y:auto;justify-content:safe center;gap:10px}
+.end>*{flex-shrink:0}
+table{margin:auto;border-spacing:12px 2px}

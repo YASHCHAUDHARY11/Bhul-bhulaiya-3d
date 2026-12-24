@@ -12,5 +12,9 @@ Without keys it runs in demo mode: use two windows of one browser, side by side.
 If you add or change them later, redeploy.
 
 ## Controls
-Phone: left half is the joystick, right half drags to turn the camera (use both thumbs together).
-Desktop: WASD / arrows to move, Q / E or mouse drag to turn.
+Phone: touch anywhere for the joystick (up walks, sideways steers, down backs up). A second finger peeks.
+Desktop: WASD / arrows walk and steer; Q / E or mouse drag turns.
+
+## Scoring
+Diya +10, meeting +20 each, Chai Boost or swap +5, banana or freeze -5.
+Ties: more diyas, then fewer tiles walked.

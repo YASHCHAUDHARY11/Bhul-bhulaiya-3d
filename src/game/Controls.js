@@ -1,63 +1,66 @@
+// One pointer manager: the first finger is the joystick (walk + steer), a second one peeks.
 export class Controls {
   constructor(el) {
-    this.el = el; this.keys = new Set(); this.move = { f: 0, s: 0 }; this.look = 0;
-    this.pointers = new Map();
+    this.keys = new Set(); this.pointers = new Map();
+    this.x = 0; this.y = 0; this.drag = 0; this.peek = 0; this.turnVel = 0;
     this.base = Object.assign(document.createElement('div'), { className: 'stick', hidden: true });
     this.base.append(document.createElement('i'));
     el.append(this.base);
     const down = e => {
       el.setPointerCapture(e.pointerId);
-      const left = e.pointerType !== 'mouse' && e.clientX < innerWidth / 2;
-      const stick = left && ![...this.pointers.values()].some(p => p.stick);
-      if (left && !stick) return; // left side never turns the camera
-      this.pointers.set(e.pointerId, { stick, x: e.clientX, y: e.clientY });
-      if (stick) {
+      const role = e.pointerType === 'mouse' ? 'mouse'
+        : [...this.pointers.values()].some(p => p.role === 'stick') ? 'peek' : 'stick';
+      this.pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY });
+      if (role === 'stick') {
         Object.assign(this.base.style, { left: e.clientX + 'px', top: e.clientY + 'px' });
         this.base.firstChild.style.transform = '';
         this.base.hidden = false;
       }
     };
-    const drag = e => {
+    const move = e => {
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
-      if (p.stick) {
+      if (p.role === 'stick') {
         let dx = e.clientX - p.x, dy = e.clientY - p.y;
-        const k = Math.min(1, 50 / (Math.hypot(dx, dy) || 1));
+        const k = Math.min(1, 55 / (Math.hypot(dx, dy) || 1));
         dx *= k; dy *= k;
-        this.move = { f: -dy / 50, s: dx / 50 };
+        this.x = dx / 55; this.y = -dy / 55;
         this.base.firstChild.style.transform = `translate(${dx}px,${dy}px)`;
       } else {
-        this.look -= (e.clientX - p.x) * (2 * Math.PI / innerWidth) * 0.7;
-        p.x = e.clientX; this.lookedAt = performance.now();
+        const d = -(e.clientX - p.x) * 0.008;
+        if (p.role === 'mouse') this.drag += d;
+        else this.peek = Math.max(-2, Math.min(2, this.peek + d));
+        p.x = e.clientX;
       }
     };
     const up = e => {
-      const p = this.pointers.get(e.pointerId);
-      if (!p) return;
+      if (this.pointers.get(e.pointerId)?.role === 'stick') { this.x = this.y = 0; this.base.hidden = true; }
       this.pointers.delete(e.pointerId);
-      if (p.stick) { this.move = { f: 0, s: 0 }; this.base.hidden = true; }
     };
     const key = e => {
       if (!/^(Key[WASDQE]|Arrow)/.test(e.code)) return;
       e.preventDefault();
       this.keys[e.type === 'keydown' ? 'add' : 'delete'](e.code);
     };
-    const blur = () => this.keys.clear();
-    this.events = [[el, 'pointerdown', down], [el, 'pointermove', drag], [el, 'pointerup', up],
-      [el, 'pointercancel', up], [window, 'keydown', key], [window, 'keyup', key], [window, 'blur', blur]];
+    const blur = () => { this.keys.clear(); this.pointers.clear(); this.x = this.y = 0; this.base.hidden = true; };
+    this.events = [[el, 'pointerdown', down], [el, 'pointermove', move], [el, 'pointerup', up],
+      [el, 'pointercancel', up], [el, 'lostpointercapture', up], [el, 'contextmenu', e => e.preventDefault()],
+      [window, 'keydown', key], [window, 'keyup', key], [window, 'blur', blur]];
     this.events.forEach(([t, n, f]) => t.addEventListener(n, f));
   }
   read(dt) {
-    const k = (a, b) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0);
-    let f = this.move.f + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
-    let s = this.move.s + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
-    const len = Math.max(1, Math.hypot(f, s));
-    this.look += (k('KeyQ', 'KeyQ') - k('KeyE', 'KeyE')) * 2.6 * dt;
-    const look = this.look * Math.min(1, dt * 18); // damping
-    this.look -= look;
-    const dragging = [...this.pointers.values()].some(p => !p.stick) ||
-      performance.now() - (this.lookedAt || 0) < 800 || k('KeyQ', 'KeyE') > 0;
-    return { f: f / len, s: s / len, look, dragging };
+    const k = (...c) => (c.some(x => this.keys.has(x)) ? 1 : 0);
+    const clamp = v => Math.max(-1, Math.min(1, Math.abs(v) < 0.12 ? 0 : v));
+    const x = clamp(this.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'));
+    const y = clamp(this.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'));
+    const back = y < -0.3;
+    const move = back ? y * 0.6 : Math.max(y, Math.abs(x) * 0.5);
+    const target = -x * (0.4 + 0.6 * Math.abs(x)) * (back ? 1.4 : 2.6);
+    this.turnVel += (target - this.turnVel) * Math.min(1, dt * 10);
+    const turn = this.turnVel * dt + this.drag + (k('KeyQ') - k('KeyE')) * 2.4 * dt;
+    this.drag = 0;
+    if (![...this.pointers.values()].some(p => p.role === 'peek')) this.peek *= Math.max(0, 1 - dt * 6);
+    return { move, turn, peek: this.peek };
   }
   dispose() { this.events.forEach(([t, n, f]) => t.removeEventListener(n, f)); this.base.remove(); }
 }
