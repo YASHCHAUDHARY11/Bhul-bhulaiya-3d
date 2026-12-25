@@ -4,26 +4,26 @@ import GameHUD from './components/GameHUD.jsx';
 import EndScreen from './components/EndScreen.jsx';
 import { Scene3D } from './game/Scene3D.js';
 import { Controls } from './game/Controls.js';
+import { drawMinimap } from './components/Minimap.js';
 import { buildMaze, N } from './maze/generator.js';
 import { createSession, LIMIT } from './net/realtime.js';
 
-const R = 0.22;
-const EMOTES = ['👀 Peeche dekho!', '🏃 Idhar aao!', '😵 Kho gaya main!', '😂'];
-function collide(g, grid) { // push the player circle out of nearby wall squares
-  const cx = Math.round(g.x), cz = Math.round(g.z);
-  for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
-    if (!grid[z]?.[x]) continue;
-    const dx = g.x - Math.max(x - 0.5, Math.min(g.x, x + 0.5));
-    const dz = g.z - Math.max(z - 0.5, Math.min(g.z, z + 0.5));
+const R = 0.35;
+function collide(g, map) { // circle against boxes and circles, sliding along edges
+  for (const b of map.boxes) {
+    const dx = g.x - Math.max(b.x - b.w / 2, Math.min(g.x, b.x + b.w / 2));
+    const dz = g.z - Math.max(b.z - b.d / 2, Math.min(g.z, b.z + b.d / 2));
     const d = Math.hypot(dx, dz);
     if (d > 0 && d < R) { g.x += (dx / d) * (R - d); g.z += (dz / d) * (R - d); }
   }
-  for (const c of g.maze.chowks) { // well / tree trunk
-    const dx = g.x - c.x, dz = g.z - c.z, d = Math.hypot(dx, dz), min = R + 0.33;
+  for (const c of map.circles) {
+    const dx = g.x - c.x, dz = g.z - c.z, d = Math.hypot(dx, dz), min = R + c.r;
     if (d > 0 && d < min) { g.x = c.x + (dx / d) * min; g.z = c.z + (dz / d) * min; }
   }
+  g.x = Math.max(0.6, Math.min(N - 0.6, g.x));
+  g.z = Math.max(0.6, Math.min(N - 0.6, g.z));
 }
-
+const EMOTES = ['👀 Peeche dekho!', '🏃 Idhar aao!', '😵 Kho gaya main!', '😂'];
 export default function App() {
   const [status, setStatus] = useState('');
   const [code, setCode] = useState('');
@@ -32,7 +32,7 @@ export default function App() {
   const [hud, setHud] = useState({});
   const [asked, setAsked] = useState(false);
   const [dare, setDare] = useState(0);
-  const stage = useRef(), session = useRef(), game = useRef(), scene = useRef(), audio = useRef();
+  const mini = useRef(), stage = useRef(), session = useRef(), game = useRef(), scene = useRef(), audio = useRef();
 
   const unlock = () => { audio.current ||= new (window.AudioContext || window.webkitAudioContext)(); audio.current.resume(); };
   const chime = (notes = [660, 990]) => {
@@ -55,14 +55,13 @@ export default function App() {
       role, code: room, onStatus: setStatus, onEnd: setEnd,
       getSelf: () => {
         const g = game.current;
-        return { x: g.x, z: g.z, yaw: g.yaw, walked: g.walked, used: g.used, bonus: g.bonus, swaps: g.swaps, swapTo: g.swapTo };
+        return { x: g.x, z: g.z, yaw: g.face, fx: { spin: g.spin, frozen: Date.now() < g.frozen, boost: Date.now() < g.boost }, walked: g.walked, used: g.used, bonus: g.bonus, swaps: g.swaps, swapTo: g.swapTo };
       },
       getDiyas: () => game.current.maze.diyas,
       onRound: seed => {
-        const maze = buildMaze(seed), s = role === 'host' ? 1 : N - 2;
-        const d = role === 'host' ? 1 : -1;
-        const yaw = maze.grid[s][s + d] ? (d > 0 ? Math.PI : 0) : (-d * Math.PI) / 2;
-        game.current = { maze, seed, role, x: s, z: s, yaw, walked: 0, used: [], frozen: 0, spin: 0, ping: 0, buzz: 0, boost: 0, swaps: 0, swapTo: null, flash: 0, emote: 0, bonus: 0, seen: {}, peek: 0 };
+        const maze = buildMaze(seed), { x, z } = maze.spawns[role === 'host' ? 0 : 1];
+        const yaw = Math.atan2(x - N / 2, z - N / 2);
+        game.current = { maze, seed, role, x, z, yaw, face: yaw, walked: 0, used: [], frozen: 0, spin: 0, ping: 0, buzz: 0, boost: 0, swaps: 0, swapTo: null, flash: 0, emote: 0, bonus: 0, seen: {} };
         setDare(seed % 97);
         setEnd(null); setAsked(false); setHud({}); setRound(n => n + 1);
       },
@@ -83,6 +82,7 @@ export default function App() {
           const p = fake ? spots[(Math.random() * spots.length) | 0] : m;
           scene.current?.showArrow(bearing(p), fake ? 3000 : 2000);
           scene.current?.beam('peer', p.x, p.z, fake ? 3000 : 2500);
+          g.pingSpot = { x: p.x, z: p.z, until: Date.now() + 2500 };
           toast('Awaaz aayi! Look for the light'); chime();
         }
       },
@@ -114,7 +114,7 @@ export default function App() {
       jump(p);
     } else if (type === 'banana') {
       points(-5);
-      const spots = g.maze.open.filter(p => Math.hypot(p.x - g.x, p.z - g.z) > 3);
+      const spots = g.maze.open.filter(p => Math.hypot(p.x - g.x, p.z - g.z) > 12);
       const p = spots[(Math.random() * spots.length) | 0];
       g.x = p.x; g.z = p.z; g.spin = Math.PI * 4;
       scene.current.last.me = null;
@@ -137,17 +137,17 @@ export default function App() {
       const s = session.current, now = Date.now();
       const input = controls.read(dt);
       g.yaw += input.turn;
-      g.peek = input.peek;
       g.spin = Math.max(0, g.spin - dt * 12);
       if (!s.end && now > g.frozen) {
-        const speed = now < g.boost ? 3.4 : 2;
         const sin = Math.sin(g.yaw), cos = Math.cos(g.yaw), ox = g.x, oz = g.z;
-        g.x -= sin * input.move * speed * dt;
-        g.z -= cos * input.move * speed * dt;
-        collide(g, g.maze.grid);
+        const dx = -sin * input.y + cos * input.x, dz = -cos * input.y - sin * input.x;
+        const speed = now < g.boost ? 7.2 : 4.5;
+        if (Math.hypot(dx, dz) > 0.05) g.face = Math.atan2(-dx, -dz);
+        g.x += dx * speed * dt; g.z += dz * speed * dt;
+        collide(g, g.maze);
         g.walked += Math.hypot(g.x - ox, g.z - oz);
         g.maze.traps.forEach((trap, i) => {
-          if (!g.used[i] && Math.hypot(trap.x - g.x, trap.z - g.z) < 0.4) spring(i);
+          if (!g.used[i] && Math.hypot(trap.x - g.x, trap.z - g.z) < 0.8) spring(i);
         });
       }
       const me = g.role === 'host' ? 0 : 1;
@@ -156,17 +156,18 @@ export default function App() {
         g.seen[i] = true; view.burst(i);
         if (who === me) { chime([880, 1320]); toast('🪔 +10 points', 1000); }
       }
-      view.render(g, s.peer, g.used, g.spin + g.peek, s.got);
+      view.render(g, s.peer, g.used, s.got);
+      drawMinimap(mini.current, g, s.got);
       if (t - hudAt < 150) return;
       hudAt = t;
       const d = s.peer ? Math.hypot(s.peer.x - g.x, s.peer.z - g.z) : 99;
       const lost = now - s.lastSeen > 4000;
-      if (!s.end && !lost && d <= 3 && now - g.buzz > 1200) { g.buzz = now; navigator.vibrate?.([30, 80, 30]); }
+      if (!s.end && !lost && d <= 4 && now - g.buzz > 1200) { g.buzz = now; navigator.vibrate?.([30, 80, 30]); }
       setHud({
         mine: Math.max(0, diyaCount(me) * 10 + g.bonus),
         theirs: Math.max(0, diyaCount(1 - me) * 10 + (s.peer?.bonus || 0)),
         left: Math.max(0, Math.ceil(LIMIT - s.elapsed())), lost,
-        heat: d <= 3 ? 'close' : d <= 6 ? 'hot' : d <= 11 ? 'warm' : 'cold',
+        heat: d <= 4 ? 'close' : d <= 12 ? 'hot' : d <= 24 ? 'warm' : 'cold',
         cool: Math.max(0, Math.ceil((g.ping - now) / 1000)),
         frozen: now < g.frozen, flash: now - g.flash < 500 ? g.flash : 0, toast: now < g.toastUntil ? g.toast : '',
       });
@@ -201,6 +202,7 @@ export default function App() {
   return (
     <>
       <div ref={stage} className="stage" onPointerDown={unlock} />
+      <canvas ref={mini} className="mini" width="240" height="240" />
       <GameHUD {...hud} code={code} onPing={ping} onEmote={emote} />
       {end && <EndScreen end={end} role={session.current.role} asked={asked} dare={dare} onShuffle={shuffle}
         onAgain={() => { if (session.current.role === 'guest') setAsked(true); session.current.again(); }} />}

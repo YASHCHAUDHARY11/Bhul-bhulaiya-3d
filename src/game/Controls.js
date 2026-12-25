@@ -2,14 +2,16 @@
 export class Controls {
   constructor(el) {
     this.keys = new Set(); this.pointers = new Map();
-    this.x = 0; this.y = 0; this.drag = 0; this.peek = 0; this.turnVel = 0;
+    this.x = 0; this.y = 0; this.drag = 0;
     this.base = Object.assign(document.createElement('div'), { className: 'stick', hidden: true });
     this.base.append(document.createElement('i'));
     el.append(this.base);
     const down = e => {
       el.setPointerCapture(e.pointerId);
-      const role = e.pointerType === 'mouse' ? 'mouse'
-        : [...this.pointers.values()].some(p => p.role === 'stick') ? 'peek' : 'stick';
+      const busy = [...this.pointers.values()].some(p => p.role === 'stick');
+      const left = e.pointerType !== 'mouse' && e.clientX < innerWidth / 2;
+      if (left && busy) return;
+      const role = left ? 'stick' : 'orbit';
       this.pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY });
       if (role === 'stick') {
         Object.assign(this.base.style, { left: e.clientX + 'px', top: e.clientY + 'px' });
@@ -27,9 +29,7 @@ export class Controls {
         this.x = dx / 55; this.y = -dy / 55;
         this.base.firstChild.style.transform = `translate(${dx}px,${dy}px)`;
       } else {
-        const d = -(e.clientX - p.x) * 0.008;
-        if (p.role === 'mouse') this.drag += d;
-        else this.peek = Math.max(-2, Math.min(2, this.peek + d));
+        this.drag -= (e.clientX - p.x) * 0.008;
         p.x = e.clientX;
       }
     };
@@ -53,14 +53,10 @@ export class Controls {
     const clamp = v => Math.max(-1, Math.min(1, Math.abs(v) < 0.12 ? 0 : v));
     const x = clamp(this.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'));
     const y = clamp(this.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'));
-    const back = y < -0.3;
-    const move = back ? y * 0.6 : Math.max(y, Math.abs(x) * 0.5);
-    const target = -x * (0.4 + 0.6 * Math.abs(x)) * (back ? 1.4 : 2.6);
-    this.turnVel += (target - this.turnVel) * Math.min(1, dt * 10);
-    const turn = this.turnVel * dt + this.drag + (k('KeyQ') - k('KeyE')) * 2.4 * dt;
-    this.drag = 0;
-    if (![...this.pointers.values()].some(p => p.role === 'peek')) this.peek *= Math.max(0, 1 - dt * 6);
-    return { move, turn, peek: this.peek };
+    const len = Math.max(1, Math.hypot(x, y));
+    const turn = this.drag * Math.min(1, dt * 20) + (k('KeyQ') - k('KeyE')) * 2.4 * dt;
+    this.drag *= 1 - Math.min(1, dt * 20);
+    return { x: x / len, y: y / len, turn };
   }
   dispose() { this.events.forEach(([t, n, f]) => t.removeEventListener(n, f)); this.base.remove(); }
 }

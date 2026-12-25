@@ -35,3 +35,4 @@ canvas{display:block}
 .end{overflow-y:auto;justify-content:safe center;gap:10px}
 .end>*{flex-shrink:0}
 table{margin:auto;border-spacing:12px 2px}
+.mini{position:fixed;left:10px;top:100px;width:120px;height:120px;pointer-events:none}

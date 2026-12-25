@@ -12,9 +12,9 @@ Without keys it runs in demo mode: use two windows of one browser, side by side.
 If you add or change them later, redeploy.
 
 ## Controls
-Phone: touch anywhere for the joystick (up walks, sideways steers, down backs up). A second finger peeks.
-Desktop: WASD / arrows walk and steer; Q / E or mouse drag turns.
+Phone: left half is the joystick, right half drags to orbit the camera.
+Desktop: WASD / arrows to run, Q / E or mouse drag to orbit.
 
 ## Scoring
 Diya +10, meeting +20 each, Chai Boost or swap +5, banana or freeze -5.
-Ties: more diyas, then fewer tiles walked.
+Ties: more diyas, then less distance walked.

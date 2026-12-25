@@ -37,9 +37,9 @@ export function createSession({ role, code, getSelf, getDiyas, onRound, onMessag
     if (role === 'host' && !s.end) {
       const players = [me, s.peer];
       getDiyas().forEach((d, i) => players.forEach((p, who) => { // host decides who got each diya
-        if (p && !(i in s.got) && Math.hypot(p.x - d.x, p.z - d.z) < 0.45) s.got[i] = who;
+        if (p && !(i in s.got) && Math.hypot(p.x - d.x, p.z - d.z) < 0.8) s.got[i] = who;
       }));
-      const win = !!s.peer && s.peer.swaps === me.swaps && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 0.9;
+      const win = !!s.peer && s.peer.swaps === me.swaps && Math.hypot(me.x - s.peer.x, me.z - s.peer.z) < 1.4;
       if (win || s.elapsed() >= LIMIT) finish(score(players, s.got, win, Math.min(LIMIT, Math.round(s.elapsed()))));
     }
     s.send({ t: 'pos', ...me, ...(role === 'host' && { g: s.peerId, seed: s.seed, el: s.elapsed(), end: s.end, got: s.got }) });
